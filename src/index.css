@@ -2,25 +2,128 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer utilities {
-	.animate-blob {
-		animation: blob 12s ease-in-out infinite;
-	}
-
-	.animation-delay-2000 {
-		animation-delay: 2s;
-	}
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-white text-slate-700 font-sans antialiased;
+  }
+  h1, h2, h3, h4 {
+    @apply font-heading text-slate-900 dark:text-white;
+  }
+  ::selection {
+    @apply bg-gold text-charcoal;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-gold ring-offset-2 ring-offset-white dark:ring-offset-slate-950;
+  }
+  select option {
+    @apply bg-white text-slate-900 dark:bg-slate-900 dark:text-white;
+  }
 }
 
-@keyframes blob {
-	0%,
-	100% {
-		transform: translate(0px, 0px) scale(1);
-	}
-	33% {
-		transform: translate(30px, -20px) scale(1.08);
-	}
-	66% {
-		transform: translate(-20px, 20px) scale(0.92);
-	}
+/* Shared building blocks. Each works on the light site and inside the dark admin portal. */
+@layer components {
+  .container-x {
+    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+  .section {
+    @apply py-20 md:py-28;
+  }
+
+  .btn {
+    @apply relative inline-flex items-center justify-center gap-2 whitespace-nowrap overflow-hidden rounded-full px-6 py-3 text-sm font-semibold
+      transition-all duration-300 active:scale-[.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100;
+  }
+  .btn-gold {
+    @apply btn bg-gold text-charcoal hover:bg-gold-light hover:shadow-glow hover:-translate-y-0.5;
+  }
+  .btn-dark {
+    @apply btn bg-charcoal text-white hover:bg-slate-800 hover:shadow-lift hover:-translate-y-0.5 dark:bg-white dark:text-charcoal dark:hover:bg-slate-100;
+  }
+  .btn-outline {
+    @apply btn border border-slate-300 text-slate-800 hover:border-charcoal hover:bg-charcoal hover:text-white
+      dark:border-white/20 dark:text-white dark:hover:border-gold dark:hover:bg-transparent dark:hover:text-gold;
+  }
+  .btn-light {
+    @apply btn border border-white/30 bg-white/10 text-white backdrop-blur hover:bg-white hover:text-charcoal;
+  }
+  .btn-ghost {
+    @apply btn bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10;
+  }
+
+  .card {
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-soft dark:border-white/10 dark:bg-slate-900/70 dark:shadow-none;
+  }
+  .card-hover {
+    @apply transition-all duration-300 hover:-translate-y-1 hover:border-gold/40 hover:shadow-lift dark:hover:shadow-none;
+  }
+
+  .label {
+    @apply block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5 dark:text-slate-400;
+  }
+  .input {
+    @apply w-full rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-sm text-slate-900 placeholder-slate-400 outline-none transition
+      hover:border-slate-300 focus:border-gold focus:bg-white focus:ring-4 focus:ring-gold/15
+      dark:border-white/10 dark:bg-slate-950/60 dark:text-white dark:placeholder-slate-500 dark:focus:bg-slate-950;
+  }
+
+  .eyebrow {
+    @apply inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-gold-dark dark:text-gold;
+  }
+  .eyebrow::before {
+    content: '';
+    @apply h-1.5 w-1.5 rounded-full bg-gold;
+  }
+  .section-title {
+    @apply font-heading text-3xl md:text-[2.75rem] md:leading-[1.1] font-extrabold tracking-tight text-slate-900 dark:text-white;
+  }
+  .lead {
+    @apply text-lg leading-relaxed text-slate-600 dark:text-slate-300;
+  }
+  .icon-tile {
+    @apply flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gold/10 text-gold-dark ring-1 ring-gold/20 dark:text-gold;
+  }
+  .chip {
+    @apply rounded-full px-4 py-2 text-xs font-semibold transition-all duration-200;
+  }
+  .chip-on {
+    @apply chip bg-charcoal text-white shadow-soft dark:bg-gold dark:text-charcoal;
+  }
+  .chip-off {
+    @apply chip bg-white text-slate-600 ring-1 ring-slate-200 hover:ring-slate-400 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10;
+  }
+  .table-head {
+    @apply text-left text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:text-slate-400 dark:border-white/10;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+  .bg-grid {
+    background-image: linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  .bg-grid-dark {
+    background-image: linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  header, footer, .print\:hidden { display: none !important; }
 }
