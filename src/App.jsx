@@ -37,7 +37,7 @@ import MyQuotations from './pages/customer/MyQuotations';
 import Profile from './pages/customer/Profile';
 
 // Admin portal
-import AdminHome from './pages/admin/SalesOverview';
+import AdminHome from './pages/admin/AdminDashboard';
 import OrderManagement from './pages/admin/OrderManagement';
 import QuotationManagement from './pages/admin/QuotationManagement';
 import CustomerManagement from './pages/admin/CustomerManagement';

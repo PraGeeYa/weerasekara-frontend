@@ -1,4 +1,4 @@
-import { createElement, useEffect } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowRight, Check, CircleCheck, CircleX, Info, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -58,8 +58,18 @@ export const SectionHeading = ({ eyebrow, title, text, align = 'center', action 
 );
 
 export const ProductImage = ({ product, className = '', compact = false }) => {
-  if (product?.image) {
-    return <img src={product.image} alt={`${product.name} ${product.size || ''}`} className={`object-cover ${className}`} loading="lazy" />;
+  // Remember a photo that failed to load so we show the placeholder instead of a broken image.
+  const [failed, setFailed] = useState('');
+  if (product?.image && failed !== product.image) {
+    return (
+      <img
+        src={product.image}
+        alt={`${product.name} ${product.size || ''}`}
+        className={`object-cover ${className}`}
+        loading="lazy"
+        onError={() => setFailed(product.image)}
+      />
+    );
   }
   return (
     <div className={`relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 ${className}`}>

@@ -1,49 +1,73 @@
 import { useEffect, useState } from 'react';
+import { Crown, Phone, ShoppingBag, UserPlus, Users } from 'lucide-react';
 import api from '../../services/api';
 import { Notice } from '../../components/ui';
+import { Avatar, EmptyState, PageHead, Panel, SearchBox, Skeleton, StatCard, TD, TableWrap, THead, rs } from '../../components/admin/AdminUI';
 import { errorMessage, formatDate, formatRs } from '../../utils/format';
 
 const CustomerManagement = () => {
   const [customers, setCustomers] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.get('/auth/customers').then((r) => setCustomers(r.data)).catch((err) => setError(errorMessage(err)));
+    api.get('/auth/customers').then((r) => setCustomers(r.data)).catch((err) => setError(errorMessage(err))).finally(() => setLoading(false));
   }, []);
 
   const q = search.toLowerCase();
   const shown = customers.filter((c) => !q || `${c.name} ${c.email} ${c.phone} ${c.company}`.toLowerCase().includes(q));
+  const [monthAgo] = useState(() => Date.now() - 30 * 864e5);
+  const newThisMonth = customers.filter((c) => new Date(c.createdAt).getTime() > monthAgo).length;
+  const totalSpent = customers.reduce((s, c) => s + (c.spent || 0), 0);
+  const top = [...customers].sort((a, b) => (b.spent || 0) - (a.spent || 0))[0];
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-heading text-2xl font-black">Customers</h1>
-        <p className="text-sm text-slate-400">{customers.length} registered customers. Guest orders appear under Orders only.</p>
-      </div>
+    <>
+      <PageHead icon={Users} title="Customers" subtitle="Registered customer accounts. Guest orders appear under Orders only." />
       {error && <Notice type="error">{error}</Notice>}
-      <input className="input max-w-sm" placeholder="Search customers" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase tracking-wider text-slate-400 border-b border-white/10">
-            <tr><th className="p-3">Customer</th><th className="p-3">Phone</th><th className="p-3">Joined</th><th className="p-3">Orders</th><th className="p-3">Total spent</th><th className="p-3">Last order</th></tr>
-          </thead>
-          <tbody className="divide-y divide-white/5">
-            {shown.map((c) => (
-              <tr key={c.id} className="hover:bg-white/5">
-                <td className="p-3"><p className="font-semibold text-white">{c.name || '—'}</p><p className="text-xs text-slate-400">{c.email}{c.company ? ` · ${c.company}` : ''}</p></td>
-                <td className="p-3 text-slate-300">{c.phone ? <a href={`tel:${c.phone}`} className="hover:text-gold">{c.phone}</a> : '—'}</td>
-                <td className="p-3 text-slate-300">{formatDate(c.createdAt)}</td>
-                <td className="p-3 text-white">{c.orders}</td>
-                <td className="p-3 text-white">{formatRs(c.spent)}</td>
-                <td className="p-3 text-slate-300">{formatDate(c.lastOrder)}</td>
-              </tr>
-            ))}
-            {shown.length === 0 && <tr><td colSpan="6" className="p-6 text-center text-slate-400">No customers found.</td></tr>}
-          </tbody>
-        </table>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard index={0} label="Registered customers" value={customers.length} icon={Users} tone="slate" />
+        <StatCard index={1} label="New in last 30 days" value={newThisMonth} icon={UserPlus} tone="green" />
+        <StatCard index={2} label="Total spent" value={rs(totalSpent)} icon={ShoppingBag} tone="gold" />
+        <StatCard index={3} label="Top customer" value={top?.spent ? top.name || top.email : '—'} hint={top?.spent ? formatRs(top.spent) : undefined} icon={Crown} tone="violet" />
       </div>
-    </div>
+
+      <Panel index={4} bodyClass="">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-4">
+          <p className="text-sm text-slate-500">{shown.length} of {customers.length}</p>
+          <SearchBox className="w-full max-w-xs" value={search} onChange={setSearch} placeholder="Name, email, phone, company" />
+        </div>
+        {loading ? <Skeleton rows={5} /> : shown.length === 0 ? (
+          <EmptyState icon={Users} title="No customers found" text={search ? 'Try another search.' : 'Customers who sign up on the website appear here.'} />
+        ) : (
+          <TableWrap>
+            <THead cols={['Customer', 'Phone', 'Joined', { label: 'Orders', right: true }, { label: 'Total spent', right: true }, 'Last order']} />
+            <tbody className="divide-y divide-slate-100">
+              {shown.map((c) => (
+                <tr key={c.id} className="transition hover:bg-slate-50/80">
+                  <td className={TD}>
+                    <div className="flex items-center gap-3">
+                      <Avatar name={c.name || c.email} />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900">{c.name || '—'}</p>
+                        <p className="truncate text-xs text-slate-400">{c.email}{c.company ? ` · ${c.company}` : ''}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className={TD}>{c.phone ? <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1.5 text-slate-600 hover:text-slate-900"><Phone className="h-3.5 w-3.5" /> {c.phone}</a> : <span className="text-slate-300">—</span>}</td>
+                  <td className={`${TD} text-slate-500`}>{formatDate(c.createdAt)}</td>
+                  <td className={`${TD} text-right font-medium text-slate-900`}>{c.orders}</td>
+                  <td className={`${TD} text-right font-semibold text-slate-900`}>{formatRs(c.spent)}</td>
+                  <td className={`${TD} text-slate-500`}>{c.lastOrder ? formatDate(c.lastOrder) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        )}
+      </Panel>
+    </>
   );
 };
 

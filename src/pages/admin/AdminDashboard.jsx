@@ -1,354 +1,293 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import {
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts';
+import {
+  AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, BrickWall, CalendarDays, Clock, FileText, Inbox, Landmark,
+  LayoutDashboard, Package, Plus, TrendingUp, Users, Wallet,
+} from 'lucide-react';
 import api from '../../services/api';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
+import { StatusBadge } from '../../components/ui';
+import { Avatar, EmptyState, PageHead, Panel, Segmented, Skeleton, StatCard, rs } from '../../components/admin/AdminUI';
+import { useAuth } from '../../context/AuthContext';
+import { formatRsShort, orderRef } from '../../utils/format';
+
+const PIE = ['#F59E0B', '#0EA5E9', '#10B981', '#8B5CF6', '#64748B', '#F43F5E', '#14B8A6'];
+const axis = { fill: '#94A3B8', fontSize: 12 };
+const tooltipStyle = {
+  contentStyle: { borderRadius: 12, border: '1px solid #E2E8F0', boxShadow: '0 10px 30px -10px rgba(15,23,42,.2)', fontSize: 12 },
+  labelStyle: { fontWeight: 700, color: '#0F172A' },
+};
+const money = (v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : v);
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
 
 const AdminDashboard = () => {
-  const [statsData, setStatsData] = useState({
-    orders: 0,
-    revenue: 0,
-    products: 0,
-    employees: 0,
-  });
-  
-  const [barChartData, setBarChartData] = useState([]);
-  const [pieChartData, setPieChartData] = useState([]);
-  const [dailyChartData, setDailyChartData] = useState([]);
+  const { displayName } = useAuth();
   const [loading, setLoading] = useState(true);
-
-  // Dark Theme එකට ගැලපෙන දීප්තිමත් වර්ණ (Bright/Neon Colors for Dark Mode)
-  const COLORS = ['#ea580c', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6'];
+  const [range, setRange] = useState('30');
+  const [d, setD] = useState({ orders: [], quotes: [], inquiries: [], products: [], customers: [], employees: [], tx: [], balances: { cashier: 0, bossAccount: 0 } });
 
   useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        const [ordersRes, financeRes, productsRes, employeesRes, txRes] = await Promise.all([
-          api.get('/orders').catch(() => ({ data: [] })),
-          api.get('/finance/balances').catch(() => ({ data: { cashier: 0, bossAccount: 0 } })),
-          api.get('/products').catch(() => ({ data: [] })),
-          api.get('/employees').catch(() => ({ data: [] })),
-          api.get('/finance/transactions').catch(() => ({ data: [] }))
-        ]);
-
-        const totalRevenue = (financeRes.data.cashier || 0) + (financeRes.data.bossAccount || 0);
-
-        setStatsData({
-          orders: ordersRes.data.length || 0,
-          revenue: totalRevenue,
-          products: productsRes.data.length || 0,
-          employees: employeesRes.data.length || 0,
-        });
-
-        // 1. Bar Chart Data
-        const catTotals = {};
-        txRes.data.forEach(tx => {
-          if (!catTotals[tx.category]) {
-            catTotals[tx.category] = { name: tx.category, Income: 0, Expense: 0 };
-          }
-          if (tx.type === 'income') catTotals[tx.category].Income += tx.amount;
-          if (tx.type === 'expense') catTotals[tx.category].Expense += tx.amount;
-        });
-        setBarChartData(Object.values(catTotals));
-
-        // 2. Daily Area Chart Data
-        const dailyTotals = {};
-        txRes.data.forEach(tx => {
-          const d = new Date(tx.createdAt);
-          const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); 
-          
-          if (!dailyTotals[dateStr]) {
-            dailyTotals[dateStr] = { date: dateStr, Income: 0, Expense: 0, timestamp: d.setHours(0,0,0,0) };
-          }
-          if (tx.type === 'income') dailyTotals[dateStr].Income += tx.amount;
-          if (tx.type === 'expense') dailyTotals[dateStr].Expense += tx.amount;
-        });
-        
-        const sortedDailyData = Object.values(dailyTotals).sort((a, b) => a.timestamp - b.timestamp);
-        setDailyChartData(sortedDailyData);
-
-        // 3. Pie Chart Data
-        const roleCounts = {};
-        employeesRes.data.forEach(emp => {
-          const role = emp.position || 'Other';
-          roleCounts[role] = (roleCounts[role] || 0) + 1;
-        });
-        const pieData = Object.keys(roleCounts).map(key => ({
-          name: key,
-          value: roleCounts[key]
-        }));
-        setPieChartData(pieData);
-
-      } catch (error) {
-        console.error("Error fetching dashboard data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchDashboardData();
+    const safe = (p, fallback = []) => p.then((r) => r.data).catch(() => fallback);
+    Promise.all([
+      safe(api.get('/orders')),
+      safe(api.get('/quotations')),
+      safe(api.get('/inquiries')),
+      safe(api.get('/products', { params: { all: 'true' } })),
+      safe(api.get('/auth/customers')),
+      safe(api.get('/employees')),
+      safe(api.get('/finance/transactions')),
+      safe(api.get('/finance/balances'), { cashier: 0, bossAccount: 0 }),
+    ])
+      .then(([orders, quotes, inquiries, products, customers, employees, tx, balances]) =>
+        setD({ orders, quotes, inquiries, products, customers, employees, tx, balances }),
+      )
+      .finally(() => setLoading(false));
   }, []);
 
-  // Ultra-Modern Dark Glassmorphism Class
-  const glassCard = "bg-slate-900/40 backdrop-blur-2xl border border-white/5 shadow-[0_15px_30px_rgba(0,0,0,0.5)] rounded-[2rem] p-6 md:p-8 transition-all duration-500 ease-[cubic-bezier(0.25,0.8,0.25,1)] hover:shadow-[0_20px_40px_rgba(234,88,12,0.12)] hover:border-orange-500/20";
+  const stats = useMemo(() => {
+    const now = new Date();
+    const live = d.orders.filter((o) => o.orderStatus !== 'Cancelled');
+    const month = live.filter((o) => {
+      const t = new Date(o.createdAt);
+      return t.getMonth() === now.getMonth() && t.getFullYear() === now.getFullYear();
+    });
+    const byStatus = d.orders.reduce((a, o) => ({ ...a, [o.orderStatus]: (a[o.orderStatus] || 0) + 1 }), {});
+    return {
+      monthValue: month.reduce((s, o) => s + (o.totalAmount || 0), 0),
+      monthCount: month.length,
+      pending: byStatus.Pending || 0,
+      statusData: Object.entries(byStatus).map(([name, value]) => ({ name, value })),
+      newQuotes: d.quotes.filter((q) => q.status === 'Requested').length,
+      newInquiries: d.inquiries.filter((i) => i.status === 'New').length,
+      lowStock: d.products.filter((p) => !p.archived && (p.stockQty < 100 || !p.inStock)),
+      activeProducts: d.products.filter((p) => !p.archived).length,
+    };
+  }, [d]);
 
-  const stats = [
-    { title: "Total Orders", sub: "මුළු ඇණවුම්", value: loading ? "..." : statsData.orders.toString(), icon: "📦", color: "from-blue-600 to-blue-400", shadow: "shadow-blue-500/30" },
-    { title: "Total Revenue", sub: "මුළු ආදායම", value: loading ? "..." : `Rs. ${statsData.revenue.toLocaleString()}`, icon: "💰", color: "from-orange-600 to-orange-400", shadow: "shadow-orange-500/30" },
-    { title: "Total Products", sub: "නිෂ්පාදන", value: loading ? "..." : statsData.products.toString(), icon: "🧱", color: "from-emerald-600 to-emerald-400", shadow: "shadow-emerald-500/30" },
-    { title: "Active Staff", sub: "සේවකයින්", value: loading ? "..." : statsData.employees.toString(), icon: "👥", color: "from-purple-600 to-purple-400", shadow: "shadow-purple-500/30" },
+  const cashFlow = useMemo(() => {
+    const days = Number(range);
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - (days - 1));
+    const buckets = [];
+    for (let i = 0; i < days; i += 1) {
+      const t = new Date(start);
+      t.setDate(start.getDate() + i);
+      buckets.push({ key: t.toDateString(), date: t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), Income: 0, Expense: 0 });
+    }
+    const map = Object.fromEntries(buckets.map((b) => [b.key, b]));
+    d.tx.forEach((tx) => {
+      const b = map[new Date(tx.createdAt).toDateString()];
+      if (!b) return;
+      if (tx.type === 'income') b.Income += tx.amount;
+      if (tx.type === 'expense') b.Expense += tx.amount;
+    });
+    const income = buckets.reduce((s, b) => s + b.Income, 0);
+    const expense = buckets.reduce((s, b) => s + b.Expense, 0);
+    return { data: buckets, income, expense };
+  }, [d.tx, range]);
+
+  const categories = useMemo(() => {
+    const cat = {};
+    d.tx.forEach((tx) => {
+      if (tx.type === 'bank_transfer') return;
+      cat[tx.category] = cat[tx.category] || { name: tx.category, Income: 0, Expense: 0 };
+      if (tx.type === 'income') cat[tx.category].Income += tx.amount;
+      if (tx.type === 'expense') cat[tx.category].Expense += tx.amount;
+    });
+    return Object.values(cat);
+  }, [d.tx]);
+
+  const attention = [
+    { label: 'Pending orders', sub: 'Confirm stock & delivery', count: stats.pending, to: '/admin/orders', icon: Package, tone: 'text-amber-600 bg-amber-50' },
+    { label: 'Quotation requests', sub: 'Waiting for prices', count: stats.newQuotes, to: '/admin/quotations', icon: FileText, tone: 'text-sky-600 bg-sky-50' },
+    { label: 'New inquiries', sub: 'From the contact page', count: stats.newInquiries, to: '/admin/inquiries', icon: Inbox, tone: 'text-violet-600 bg-violet-50' },
+    { label: 'Low / out of stock', sub: stats.lowStock.slice(0, 2).map((p) => `${p.name} ${p.size}`).join(', ') || 'All products stocked', count: stats.lowStock.length, to: '/admin/products', icon: AlertTriangle, tone: 'text-red-600 bg-red-50' },
   ];
 
   return (
-    <div className="relative min-h-screen bg-slate-950 text-white font-sans overflow-hidden p-4 md:p-8 selection:bg-orange-500 selection:text-white">
-      
-      {/* --- ADVANCED CUSTOM ANIMATIONS --- */}
-      <style>
-        {`
-          @keyframes marquee {
-            0% { transform: translateX(0%); }
-            100% { transform: translateX(-50%); }
-          }
-          .animate-marquee {
-            display: flex;
-            white-space: nowrap;
-            animation: marquee 30s linear infinite;
-          }
-          @keyframes fade-in-up {
-            0% { opacity: 0; transform: translateY(30px); }
-            100% { opacity: 1; transform: translateY(0); }
-          }
-          .animate-fade-in-up {
-            animation: fade-in-up 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-          }
-          /* Grid Pattern Background */
-          .bg-grid-pattern {
-            background-size: 40px 40px;
-            background-image: linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-                              linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-          }
-        `}
-      </style>
+    <>
+      <PageHead
+        icon={LayoutDashboard}
+        title={`${greeting()}, ${displayName}`}
+        subtitle="Here's what's happening at Weerasekara Concrete Work today."
+        actions={
+          <>
+            <Link to="/admin/finance" className="btn-ghost !rounded-xl !px-4 !py-2.5"><Wallet className="h-4 w-4" /> Record transaction</Link>
+            <Link to="/admin/products" className="btn-dark !rounded-xl !px-4 !py-2.5"><Plus className="h-4 w-4" /> Add product</Link>
+          </>
+        }
+      />
 
-      {/* --- Background Ambient Glows & Grid --- */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute inset-0 bg-grid-pattern pointer-events-none"></div>
-        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-orange-600/15 rounded-full blur-[120px]"></div>
-        <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] bg-blue-600/10 rounded-full blur-[120px]"></div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard index={0} label="Orders this month" value={formatRsShort(stats.monthValue)} hint={`${stats.monthCount} order${stats.monthCount === 1 ? '' : 's'} placed`} icon={TrendingUp} tone="gold" to="/admin/orders" />
+        <StatCard index={1} label="Pending orders" value={stats.pending} hint={stats.pending ? 'Needs confirmation' : 'All caught up'} alert={stats.pending > 0} icon={Clock} tone="violet" to="/admin/orders" />
+        <StatCard index={2} label="Cash drawer" value={rs(d.balances.cashier)} hint="Cashier balance" icon={Wallet} tone="green" to="/admin/finance" />
+        <StatCard index={3} label="Owner bank account" value={rs(d.balances.bossAccount)} hint="Total deposited" icon={Landmark} tone="blue" to="/admin/ledger" />
       </div>
 
-      {/* --- MOVING BACKGROUND TEXT (Marquee) --- */}
-      <div className="fixed bottom-10 left-0 w-full overflow-hidden z-0 opacity-[0.03] select-none pointer-events-none">
-        <div className="animate-marquee text-[5rem] md:text-[10rem] font-black uppercase text-white w-max flex gap-12 leading-none">
-          <span>Weerasekara Concrete Work</span>
-          <span>•</span>
-          <span>Weerasekara Concrete Work</span>
-          <span>•</span>
-          <span>Weerasekara Concrete Work</span>
-          <span>•</span>
-        </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { label: 'Total orders', value: d.orders.length, icon: Package, to: '/admin/orders' },
+          { label: 'Customers', value: d.customers.length, icon: Users, to: '/admin/customers' },
+          { label: 'Active products', value: stats.activeProducts, icon: BrickWall, to: '/admin/products' },
+          { label: 'Staff members', value: d.employees.length, icon: Users, to: '/admin/employees' },
+        ].map((s) => (
+          <Link key={s.label} to={s.to} className="group flex items-center gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-soft transition hover:border-slate-300">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition group-hover:bg-charcoal group-hover:text-gold"><s.icon className="h-5 w-5" /></span>
+            <div className="flex-1">
+              <p className="font-heading text-xl font-extrabold text-slate-900">{loading ? '—' : s.value}</p>
+              <p className="text-xs text-slate-500">{s.label}</p>
+            </div>
+            <ArrowUpRight className="h-4 w-4 text-slate-300 transition group-hover:text-slate-900" />
+          </Link>
+        ))}
       </div>
 
-      <div className="relative z-10 max-w-7xl mx-auto">
-        
-        {/* Main Title Section */}
-        <div className="mb-10 mt-4 animate-fade-in-up flex justify-between items-end border-b border-white/10 pb-6">
-          <div>
-            <h1 className="text-3xl md:text-5xl font-black uppercase tracking-tight text-white drop-shadow-md flex items-center gap-4">
-              <div className="bg-slate-900 border border-white/10 p-3 rounded-2xl shadow-inner">
-                <span className="text-3xl">📊</span>
-              </div>
-              <div>
-                Admin <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-orange-600">Dashboard</span>
-              </div>
-            </h1>
-            <p className="text-slate-400 font-bold mt-2 uppercase tracking-widest text-xs">
-              Official Management Portal (ප්‍රධාන පාලන පුවරුව)
-            </p>
-          </div>
-          <div className="hidden md:block">
-            <div className="bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 shadow-[0_0_15px_rgba(16,185,129,0.1)]">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              Live Sync Active
-            </div>
-          </div>
-        </div>
-
-        {/* Top Stats Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
-          {stats.map((stat, index) => (
-            <div 
-              key={index} 
-              className={`${glassCard} flex items-center transform hover:-translate-y-2 group animate-fade-in-up`}
-              style={{ animationDelay: `${index * 0.1}s`, opacity: 0 }}
-            >
-              <div className={`bg-gradient-to-br ${stat.color} text-white text-3xl p-4 rounded-2xl mr-5 shadow-lg ${stat.shadow} flex items-center justify-center w-16 h-16 group-hover:scale-110 transition-transform duration-500`}>
-                {stat.icon}
-              </div>
-              <div>
-                <h3 className="text-2xl font-black text-white drop-shadow-md">{stat.value}</h3>
-                <p className="text-[11px] text-slate-400 font-black uppercase tracking-widest mt-1">{stat.title}</p>
-                <p className="text-[10px] text-orange-500/80 font-bold mt-0.5">{stat.sub}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Day-by-Day Area Chart (දෛනික ප්‍රස්තාරය) */}
-        <div className={`${glassCard} mb-10 animate-fade-in-up`} style={{ animationDelay: '0.4s', opacity: 0 }}>
-          <h3 className="text-xl font-black text-white mb-6 flex items-center gap-3 border-b border-white/5 pb-4">
-            <span className="text-2xl">📈</span> 
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Panel
+          index={2}
+          className="xl:col-span-2"
+          title="Cash flow"
+          subtitle="Income vs expenses recorded in Finance"
+          icon={BarChart3}
+          action={<Segmented id="range" value={range} onChange={setRange} options={[{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: '365', label: '1 year' }]} />}
+        >
+          <div className="mb-4 flex flex-wrap gap-6">
             <div>
-              Daily Cash Flow <span className="text-sm text-slate-400 font-bold ml-2">(දෛනික මුදල් ගලනය)</span>
+              <p className="flex items-center gap-2 text-xs text-slate-500"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Income</p>
+              <p className="font-heading text-xl font-extrabold text-slate-900">{rs(cashFlow.income)}</p>
             </div>
-          </h3>
-          <div className="h-[350px] w-full">
-            {loading ? (
-              <div className="h-full flex items-center justify-center text-slate-500 font-bold animate-pulse">Loading Chart Data...</div>
-            ) : dailyChartData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-slate-500 font-bold">No daily data available.</div>
-            ) : (
+            <div>
+              <p className="flex items-center gap-2 text-xs text-slate-500"><span className="h-2 w-2 rounded-full bg-amber-500" /> Expenses</p>
+              <p className="font-heading text-xl font-extrabold text-slate-900">{rs(cashFlow.expense)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Net</p>
+              <p className={`font-heading text-xl font-extrabold ${cashFlow.income - cashFlow.expense >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{rs(cashFlow.income - cashFlow.expense)}</p>
+            </div>
+          </div>
+          <div className="h-[280px]">
+            {loading ? <Skeleton rows={5} /> : (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={dailyChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <AreaChart data={cashFlow.data} margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
                   <defs>
-                    <linearGradient id="colorIncome" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
-                    </linearGradient>
-                    <linearGradient id="colorExpense" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#ea580c" stopOpacity={0.4}/>
-                      <stop offset="95%" stopColor="#ea580c" stopOpacity={0}/>
-                    </linearGradient>
+                    <linearGradient id="gIn" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#10B981" stopOpacity={0.25} /><stop offset="100%" stopColor="#10B981" stopOpacity={0} /></linearGradient>
+                    <linearGradient id="gEx" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#F59E0B" stopOpacity={0.25} /><stop offset="100%" stopColor="#F59E0B" stopOpacity={0} /></linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                  <XAxis dataKey="date" tick={{fill: '#94a3b8', fontSize: 12, fontWeight: 600}} axisLine={false} tickLine={false} dy={10} />
-                  <YAxis tick={{fill: '#94a3b8', fontSize: 12, fontWeight: 600}} axisLine={false} tickLine={false} tickFormatter={(value) => `Rs.${value}`} dx={-10} />
-                  <Tooltip 
-                    contentStyle={{borderRadius: '16px', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: 'rgba(15, 23, 42, 0.9)', backdropFilter: 'blur(8px)', color: '#fff', fontWeight: 'bold', boxShadow: '0 20px 40px rgba(0,0,0,0.5)'}}
-                    itemStyle={{color: '#fff'}} 
-                  />
-                  <Legend wrapperStyle={{paddingTop: '20px', fontWeight: 'bold', color: '#cbd5e1'}} />
-                  <Area type="monotone" dataKey="Income" stroke="#10b981" strokeWidth={4} fillOpacity={1} fill="url(#colorIncome)" />
-                  <Area type="monotone" dataKey="Expense" stroke="#ea580c" strokeWidth={4} fillOpacity={1} fill="url(#colorExpense)" />
+                  <CartesianGrid vertical={false} stroke="#F1F5F9" />
+                  <XAxis dataKey="date" tick={axis} axisLine={false} tickLine={false} minTickGap={24} />
+                  <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={money} />
+                  <Tooltip {...tooltipStyle} formatter={(v) => rs(v)} />
+                  <Area type="monotone" dataKey="Income" stroke="#10B981" strokeWidth={2.5} fill="url(#gIn)" />
+                  <Area type="monotone" dataKey="Expense" stroke="#F59E0B" strokeWidth={2.5} fill="url(#gEx)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
           </div>
-        </div>
+        </Panel>
 
-        {/* Bottom Charts (Category & Staff) */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-10">
-          
-          {/* Bar Chart: Financial Flow by Category */}
-          <div className={`lg:col-span-2 ${glassCard} animate-fade-in-up`} style={{ animationDelay: '0.5s', opacity: 0 }}>
-            <h3 className="text-xl font-black text-white mb-6 flex items-center gap-3 border-b border-white/5 pb-4">
-              <span className="text-2xl">📊</span> 
-              <div>
-                Cash Flow by Category <span className="text-sm text-slate-400 font-bold ml-2">(කාණ්ඩ අනුව වාර්තාව)</span>
+        <Panel index={3} title="Needs attention" subtitle="Items waiting on you" icon={AlertTriangle} bodyClass="divide-y divide-slate-100">
+          {attention.map((a) => (
+            <Link key={a.label} to={a.to} className="group flex items-center gap-3 px-5 py-4 transition hover:bg-slate-50">
+              <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${a.tone}`}><a.icon className="h-5 w-5" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-900">{a.label}</p>
+                <p className="truncate text-xs text-slate-500">{a.sub}</p>
               </div>
-            </h3>
-            <div className="h-[300px] w-full">
-              {loading ? (
-                <div className="h-full flex items-center justify-center text-slate-500 font-bold animate-pulse">Loading Chart Data...</div>
-              ) : barChartData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-slate-500 font-bold">No transaction data available.</div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={barChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                    <XAxis dataKey="name" tick={{fill: '#94a3b8', fontSize: 12, fontWeight: 600}} axisLine={false} tickLine={false} dy={10} />
-                    <YAxis tick={{fill: '#94a3b8', fontSize: 12, fontWeight: 600}} axisLine={false} tickLine={false} tickFormatter={(value) => `Rs.${value}`} dx={-10} />
-                    <Tooltip 
-                      cursor={{fill: 'rgba(255,255,255,0.05)'}} 
-                      contentStyle={{borderRadius: '16px', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: 'rgba(15, 23, 42, 0.9)', backdropFilter: 'blur(8px)', color: '#fff', fontWeight: 'bold'}} 
-                    />
-                    <Legend wrapperStyle={{paddingTop: '20px', fontWeight: 'bold'}} />
-                    <Bar dataKey="Income" fill="#10b981" radius={[6, 6, 0, 0]} barSize={30} />
-                    <Bar dataKey="Expense" fill="#ea580c" radius={[6, 6, 0, 0]} barSize={30} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
+              <span className={`min-w-[32px] rounded-full px-2.5 py-1 text-center text-xs font-bold ${a.count ? 'bg-charcoal text-white' : 'bg-slate-100 text-slate-400'}`}>{a.count}</span>
+            </Link>
+          ))}
+        </Panel>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Panel
+          index={4}
+          className="xl:col-span-2"
+          title="Recent orders"
+          subtitle="Latest orders from the website"
+          icon={Package}
+          bodyClass=""
+          action={<Link to="/admin/orders" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">View all <ArrowRight className="h-3.5 w-3.5" /></Link>}
+        >
+          {loading ? <Skeleton /> : d.orders.length === 0 ? (
+            <EmptyState icon={Package} title="No orders yet" text="Orders placed on the website will appear here." />
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {d.orders.slice(0, 6).map((o) => (
+                <Link to="/admin/orders" key={o._id} className="flex items-center gap-4 px-5 py-3.5 text-sm transition hover:bg-slate-50">
+                  <Avatar name={o.customerName} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-slate-900">{o.customerName}</p>
+                    <p className="text-xs text-slate-500">{orderRef(o)} · {new Date(o.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p>
+                  </div>
+                  <span className="hidden font-semibold text-slate-900 sm:block">{formatRsShort(o.totalAmount)}</span>
+                  <StatusBadge status={o.orderStatus} />
+                </Link>
+              ))}
             </div>
-          </div>
+          )}
+        </Panel>
 
-          {/* Pie Chart: Employee Distribution */}
-          <div className={`${glassCard} animate-fade-in-up`} style={{ animationDelay: '0.6s', opacity: 0 }}>
-            <h3 className="text-xl font-black text-white mb-6 flex items-center gap-3 border-b border-white/5 pb-4">
-              <span className="text-2xl">👷‍♂️</span> 
-              <div>
-                Staff Roles <span className="text-sm text-slate-400 font-bold ml-2">(සේවක ව්‍යාප්තිය)</span>
-              </div>
-            </h3>
-            <div className="h-[300px] w-full">
-              {loading ? (
-                <div className="h-full flex items-center justify-center text-slate-500 font-bold animate-pulse">Loading Chart Data...</div>
-              ) : pieChartData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-slate-500 font-bold">No staff data available.</div>
-              ) : (
+        <Panel index={5} title="Orders by status" icon={CalendarDays}>
+          {stats.statusData.length === 0 ? (
+            <EmptyState icon={Package} title="No data yet" />
+          ) : (
+            <>
+              <div className="relative h-[200px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie
-                      data={pieChartData}
-                      cx="50%"
-                      cy="45%"
-                      innerRadius={70}
-                      outerRadius={100}
-                      paddingAngle={5}
-                      dataKey="value"
-                      stroke="rgba(0,0,0,0.5)"
-                      strokeWidth={3}
-                    >
-                      {pieChartData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
+                    <Pie data={stats.statusData} dataKey="value" innerRadius={62} outerRadius={88} paddingAngle={3} stroke="none">
+                      {stats.statusData.map((s, i) => <Cell key={s.name} fill={PIE[i % PIE.length]} />)}
                     </Pie>
-                    <Tooltip 
-                      contentStyle={{borderRadius: '16px', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: 'rgba(15, 23, 42, 0.9)', color: '#fff', fontWeight: 'bold'}} 
-                      itemStyle={{color: '#fff'}}
-                    />
-                    <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{fontWeight: 'bold', fontSize: '12px', color: '#cbd5e1'}} />
+                    <Tooltip {...tooltipStyle} />
                   </PieChart>
                 </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Quick Actions Panel */}
-        <h3 className="text-xl font-black text-white mb-6 mt-12 flex items-center gap-3 animate-fade-in-up" style={{ animationDelay: '0.7s', opacity: 0 }}>
-          <span className="text-2xl">⚡</span> Quick Shortcuts (ඉක්මන් පිවිසුම්)
-        </h3>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-fade-in-up" style={{ animationDelay: '0.8s', opacity: 0 }}>
-          <Link to="/admin/orders" className={`${glassCard} !p-6 hover:border-orange-500 hover:bg-slate-800/50 transition group flex items-center relative overflow-hidden`}>
-            <div className="absolute inset-0 bg-gradient-to-r from-orange-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-            <div className="bg-slate-950 border border-white/5 text-white p-4 rounded-2xl mr-5 group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-400 transition-all shadow-inner text-2xl relative z-10">📦</div>
-            <div className="relative z-10">
-              <h4 className="text-lg font-black text-white group-hover:text-orange-400 transition-colors uppercase tracking-wide">Manage Orders</h4>
-              <p className="text-slate-400 font-bold text-xs mt-1">ඇණවුම් පාලනය</p>
-            </div>
-          </Link>
-          
-          <Link to="/admin/finance" className={`${glassCard} !p-6 hover:border-orange-500 hover:bg-slate-800/50 transition group flex items-center relative overflow-hidden`}>
-            <div className="absolute inset-0 bg-gradient-to-r from-orange-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-            <div className="bg-slate-950 border border-white/5 text-white p-4 rounded-2xl mr-5 group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-400 transition-all shadow-inner text-2xl relative z-10">💵</div>
-            <div className="relative z-10">
-              <h4 className="text-lg font-black text-white group-hover:text-orange-400 transition-colors uppercase tracking-wide">Finance System</h4>
-              <p className="text-slate-400 font-bold text-xs mt-1">මුදල් පාලනය</p>
-            </div>
-          </Link>
-
-          <Link to="/admin/employees" className={`${glassCard} !p-6 hover:border-orange-500 hover:bg-slate-800/50 transition group flex items-center relative overflow-hidden`}>
-            <div className="absolute inset-0 bg-gradient-to-r from-orange-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
-            <div className="bg-slate-950 border border-white/5 text-white p-4 rounded-2xl mr-5 group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-400 transition-all shadow-inner text-2xl relative z-10">👷‍♂️</div>
-            <div className="relative z-10">
-              <h4 className="text-lg font-black text-white group-hover:text-orange-400 transition-colors uppercase tracking-wide">Payroll & Staff</h4>
-              <p className="text-slate-400 font-bold text-xs mt-1">සේවක ගෙවීම්</p>
-            </div>
-          </Link>
-        </div>
-
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                  <p className="font-heading text-2xl font-extrabold text-slate-900">{d.orders.length}</p>
+                  <p className="text-xs text-slate-500">orders</p>
+                </div>
+              </div>
+              <ul className="mt-4 space-y-2 text-sm">
+                {stats.statusData.map((s, i) => (
+                  <li key={s.name} className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: PIE[i % PIE.length] }} />
+                    <span className="flex-1 text-slate-600">{s.name}</span>
+                    <span className="font-semibold text-slate-900">{s.value}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Panel>
       </div>
-    </div>
+
+      <Panel index={6} title="Cash flow by category" subtitle="All recorded income and expenses" icon={BarChart3}>
+        <div className="h-[280px]">
+          {loading ? <Skeleton rows={5} /> : categories.length === 0 ? (
+            <EmptyState icon={BarChart3} title="No transactions yet" text="Record income and expenses in Finance to see them here." />
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={categories} margin={{ top: 5, right: 5, left: -10, bottom: 0 }} barGap={4}>
+                <CartesianGrid vertical={false} stroke="#F1F5F9" />
+                <XAxis dataKey="name" tick={axis} axisLine={false} tickLine={false} />
+                <YAxis tick={axis} axisLine={false} tickLine={false} tickFormatter={money} />
+                <Tooltip {...tooltipStyle} cursor={{ fill: '#F8FAFC' }} formatter={(v) => rs(v)} />
+                <Bar dataKey="Income" fill="#10B981" radius={[6, 6, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="Expense" fill="#F59E0B" radius={[6, 6, 0, 0]} maxBarSize={28} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </Panel>
+    </>
   );
 };
 
